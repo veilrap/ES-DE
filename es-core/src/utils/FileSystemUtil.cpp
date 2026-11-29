@@ -23,6 +23,7 @@
 #include "utils/PlatformUtil.h"
 #include "utils/StringUtil.h"
 
+#include <algorithm>
 #include <fstream>
 #include <regex>
 #include <string>
@@ -107,6 +108,55 @@ namespace Utils
 
             contentList.sort();
             return contentList;
+        }
+
+        DirEntryList getDirEntries(const std::string& path)
+        {
+            const std::string& genericPath {getGenericPath(path)};
+            DirEntryList entries;
+            std::error_code error;
+
+#if defined(_WIN64)
+            std::filesystem::directory_iterator it {Utils::String::stringToWideString(genericPath),
+                                                    error};
+#else
+            std::filesystem::directory_iterator it {genericPath, error};
+#endif
+            if (error) {
+                if (error != std::errc::no_such_file_or_directory &&
+                    error != std::errc::not_a_directory) {
+                    LOG(LogError) << "FileSystemUtil::getDirEntries(): Couldn't read directory \""
+                                  << path << "\": " << error.message();
+                }
+                return entries;
+            }
+
+            for (; it != std::filesystem::directory_iterator(); it.increment(error)) {
+                std::error_code entryError;
+#if defined(_WIN64)
+                std::string entryPath {
+                    Utils::String::wideStringToString(it->path().generic_wstring())};
+#else
+                std::string entryPath {it->path().generic_string()};
+#endif
+#if defined(__ANDROID__)
+                // Symlinks are not supported on Android, see isSymlink().
+                const bool isSymlink {false};
+#else
+                const bool isSymlink {it->is_symlink(entryError)};
+#endif
+                entries.push_back({std::move(entryPath), it->is_directory(entryError), isSymlink});
+            }
+
+            // A failed increment ends the iteration and leaves the error set.
+            if (error) {
+                LOG(LogError) << "FileSystemUtil::getDirEntries(): Couldn't read directory \""
+                              << path << "\": " << error.message();
+            }
+
+            std::sort(entries.begin(), entries.end(),
+                      [](const DirEntry& a, const DirEntry& b) { return a.path < b.path; });
+            return entries;
         }
 
         StringList getMatchingFiles(const std::string& pattern)

@@ -619,33 +619,36 @@ bool SystemData::populateFolder(FileData* folder)
     std::string extension;
     const std::string& folderPath {folder->getPath()};
     const bool showHiddenFiles {Settings::getInstance()->getBool("ShowHiddenFiles")};
-    const Utils::FileSystem::StringList& dirContent {Utils::FileSystem::getDirContent(folderPath)};
+    const Utils::FileSystem::DirEntryList& dirContent {
+        Utils::FileSystem::getDirEntries(folderPath)};
     bool isGame {false};
 
     // If system directory exists but contains no games, return as error.
     if (dirContent.size() == 0)
         return false;
 
-    if (std::find(dirContent.cbegin(), dirContent.cend(), mEnvData->mStartPath + "/noload.txt") !=
-        dirContent.cend()) {
+    const auto containsFile = [&dirContent](const std::string& path) {
+        return std::any_of(dirContent.cbegin(), dirContent.cend(),
+                           [&path](const auto& entry) { return entry.path == path; });
+    };
+
+    if (containsFile(mEnvData->mStartPath + "/noload.txt")) {
         LOG(LogInfo) << "Not populating system \"" << mName << "\" as a noload.txt file is present";
         return false;
     }
 
-    if (std::find(dirContent.cbegin(), dirContent.cend(), mEnvData->mStartPath + "/flatten.txt") !=
-        dirContent.cend()) {
+    if (containsFile(mEnvData->mStartPath + "/flatten.txt")) {
         LOG(LogInfo) << "A flatten.txt file is present for the \"" << mName
                      << "\" system, folder flattening will be applied";
         mFlattenFolders = true;
     }
 
-    for (Utils::FileSystem::StringList::const_iterator it {dirContent.cbegin()};
-         it != dirContent.cend(); ++it) {
-        filePath = *it;
-        const bool isDirectory {Utils::FileSystem::isDirectory(filePath)};
+    for (const auto& entry : dirContent) {
+        filePath = entry.path;
+        const bool isDirectory {entry.isDirectory};
 
         // Skip any recursive symlinks as those would hang the application at various places.
-        if (Utils::FileSystem::isSymlink(filePath)) {
+        if (entry.isSymlink) {
             if (Utils::FileSystem::resolveSymlink(filePath) ==
                 Utils::FileSystem::getFileName(filePath)) {
                 LOG(LogWarning) << "Skipped \"" << filePath << "\" as it's a recursive symlink";
@@ -703,7 +706,7 @@ bool SystemData::populateFolder(FileData* folder)
         if (!isGame && isDirectory) {
             // Make sure that it's not a recursive symlink as the application would run into a
             // loop trying to resolve the link.
-            if (Utils::FileSystem::isSymlink(filePath)) {
+            if (entry.isSymlink) {
                 bool recursiveSymlink {false};
                 const std::string& canonicalPath {Utils::FileSystem::getCanonicalPath(filePath)};
                 const std::string& canonicalStartPath {

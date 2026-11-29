@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <list>
 #include <string>
+#include <vector>
 
 class FileSystemVariables
 {
@@ -27,7 +28,17 @@ namespace Utils
     {
         using StringList = std::list<std::string>;
 
+        struct DirEntry {
+            std::string path;
+            bool isDirectory;
+            bool isSymlink;
+        };
+        using DirEntryList = std::vector<DirEntry>;
+
         StringList getDirContent(const std::string& path, const bool recursive = false);
+        // Non-recursive and sorted by path. File types come from the directory listing where
+        // the OS provides them, avoiding a stat() call per entry on network filesystems.
+        DirEntryList getDirEntries(const std::string& path);
         StringList getMatchingFiles(const std::string& pattern);
         StringList getPathList(const std::string& path);
         void setHomePath(const std::string& path);
