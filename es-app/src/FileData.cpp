@@ -37,7 +37,8 @@
 FileData::FileData(FileType type,
                    const std::string& path,
                    SystemEnvironmentData* envData,
-                   SystemData* system)
+                   SystemData* system,
+                   std::optional<bool> isDirectory)
     : metadata {type == GAME ? GAME_METADATA : FOLDER_METADATA}
     , mSourceFileData {nullptr}
     , mParent {nullptr}
@@ -51,6 +52,7 @@ FileData::FileData(FileType type,
     , mUpdateChildrenMostPlayed {false}
     , mDeletionFlag {false}
     , mNoLoad {false}
+    , mIsDirectory {isDirectory ? *isDirectory : Utils::FileSystem::isDirectory(path)}
 {
     // Metadata needs at least a name field (since that's what getName() will return).
     if ((system->hasPlatformId(PlatformIds::ARCADE) ||
@@ -567,7 +569,7 @@ std::vector<FileData*> FileData::getScrapeFilesRecursive(bool includeFolders,
 
 const bool FileData::isArcadeAsset() const
 {
-    const std::string& stem {Utils::FileSystem::getStem(mPath)};
+    const std::string& stem {Utils::FileSystem::getStem(mPath, mIsDirectory)};
     return ((mSystem && (mSystem->hasPlatformId(PlatformIds::ARCADE) ||
                          mSystem->hasPlatformId(PlatformIds::SNK_NEO_GEO))) &&
             (MameNames::getInstance().isBios(stem) || MameNames::getInstance().isDevice(stem)));
@@ -575,7 +577,7 @@ const bool FileData::isArcadeAsset() const
 
 const bool FileData::isArcadeGame() const
 {
-    const std::string& stem {Utils::FileSystem::getStem(mPath)};
+    const std::string& stem {Utils::FileSystem::getStem(mPath, mIsDirectory)};
     return ((mSystem && (mSystem->hasPlatformId(PlatformIds::ARCADE) ||
                          mSystem->hasPlatformId(PlatformIds::SNK_NEO_GEO))) &&
             (!MameNames::getInstance().isBios(stem) && !MameNames::getInstance().isDevice(stem)));
@@ -2766,7 +2768,8 @@ CollectionFileData::CollectionFileData(FileData* file, SystemData* system)
     : FileData(file->getSourceFileData()->getType(),
                file->getSourceFileData()->getPath(),
                file->getSourceFileData()->getSystemEnvData(),
-               system)
+               system,
+               file->getSourceFileData()->isDirectory())
 {
     // We use this constructor to create a clone of the filedata, and change its system.
     mSourceFileData = file->getSourceFileData();

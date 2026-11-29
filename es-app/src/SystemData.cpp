@@ -673,7 +673,7 @@ bool SystemData::populateFolder(FileData* folder)
         if (std::find(mEnvData->mSearchExtensions.cbegin(), mEnvData->mSearchExtensions.cend(),
                       extension) != mEnvData->mSearchExtensions.cend() &&
             !(isDirectory && extension == ".")) {
-            FileData* newGame {new FileData(GAME, filePath, mEnvData, this)};
+            FileData* newGame {new FileData(GAME, filePath, mEnvData, this, isDirectory)};
 
             if (newGame->metadata.get("name") == "") {
                 LOG(LogWarning) << "Skipped \"" << filePath << "\" as it has no filename";
@@ -752,13 +752,13 @@ bool SystemData::populateFolder(FileData* folder)
                 LOG(LogInfo) << "Skipped folder \"" << filePath
                              << "\" as a noload.txt file is present";
 #endif
-                FileData* newFolder {new FileData(FOLDER, filePath, mEnvData, this)};
+                FileData* newFolder {new FileData(FOLDER, filePath, mEnvData, this, true)};
                 newFolder->setNoLoad(true);
                 folder->addChild(newFolder);
                 continue;
             }
 
-            FileData* newFolder {new FileData(FOLDER, filePath, mEnvData, this)};
+            FileData* newFolder {new FileData(FOLDER, filePath, mEnvData, this, true)};
             populateFolder(newFolder);
 
             if (mFlattenFolders) {

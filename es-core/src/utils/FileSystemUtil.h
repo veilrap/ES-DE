@@ -61,6 +61,8 @@ namespace Utils
         std::string getParent(const std::string& path);
         std::string getFileName(const std::string& path);
         std::string getStem(const std::string& path);
+        // Directory names keep their dots, so callers that know the type can skip the stat().
+        std::string getStem(const std::string& path, const bool isDirectory);
         std::string getExtension(const std::string& path);
         long getFileSize(const std::filesystem::path& path);
         std::string expandHomePath(const std::string& path, const bool systemHome = false);
