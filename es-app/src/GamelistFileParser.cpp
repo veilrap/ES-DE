@@ -19,6 +19,28 @@
 
 namespace GamelistFileParser
 {
+    // Whether the folder scan already added path to the tree, which proves it exists
+    // without a filesystem call.
+    bool isScanned(FileData* root, const std::string& path)
+    {
+        const std::string& rootPath {root->getPath()};
+        if (path.size() <= rootPath.size() + 1 || path.compare(0, rootPath.size(), rootPath) != 0 ||
+            path[rootPath.size()] != '/')
+            return false;
+
+        const FileData* node {root};
+        for (const auto& name : Utils::FileSystem::getPathList(path.substr(rootPath.size() + 1))) {
+            if (node->getType() != FOLDER)
+                return false;
+            const auto& children {node->getChildrenByFilename()};
+            const auto it {children.find(name)};
+            if (it == children.cend())
+                return false;
+            node = it->second;
+        }
+        return true;
+    }
+
     FileData* findOrCreateFile(SystemData* system, const std::string& path, FileType type)
     {
         // First, verify that path is within the system's root folder.
@@ -242,7 +264,8 @@ namespace GamelistFileParser
                 const std::string& path {Utils::FileSystem::resolveRelativePath(
                     fileNode.child("path").text().get(), relativeTo, false)};
 
-                if (!trustGamelist && !Utils::FileSystem::exists(path)) {
+                if (!trustGamelist && !isScanned(system->getRootFolder(), path) &&
+                    !Utils::FileSystem::exists(path)) {
 #if defined(_WIN64)
                     LOG(LogWarning) << (type == GAME ? "File \"" : "Folder \"")
                                     << Utils::String::replace(path, "/", "\\")
