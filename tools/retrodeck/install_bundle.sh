@@ -1,8 +1,7 @@
 #!/bin/bash
 # Replaces the installed RetroDECK with a local bundle in the same installation (user or system).
 # User data (~/retrodeck, ~/.var/app) is kept.
-# Usage: install_bundle.sh RetroDECK.flatpak  (run in a local Desktop Mode terminal: SteamOS polkit
-# allows flatpak changes only from the active local session, and asks for the password on --bundle)
+# Usage: install_bundle.sh RetroDECK.flatpak  (over SSH: ssh -t, for the sudo password prompt)
 # RUNTIME overrides the runtime the bundle needs (runtime/runtime-version in the RetroDECK manifest).
 # Revert: flatpak uninstall net.retrodeck.retrodeck && flatpak install flathub net.retrodeck.retrodeck
 set -euo pipefail
@@ -20,11 +19,15 @@ scope=--user
 flatpak info --system "$app" >/dev/null 2>&1 && scope=--system
 echo "Installing into $scope"
 
+# polkit only skips the password for local sessions, so use sudo for system changes.
+fp=(flatpak "$scope")
+[[ $scope == --system && $EUID -ne 0 ]] && fp=(sudo flatpak "$scope")
+
 # Bundles carry no runtime source, so fetch the runtime from Flathub first.
-flatpak install "$scope" -y flathub "$runtime"
+"${fp[@]}" install -y flathub "$runtime"
 
 if flatpak info "$scope" "$app" >/dev/null 2>&1; then
-    flatpak uninstall "$scope" -y "$app"
+    "${fp[@]}" uninstall -y "$app"
 fi
-flatpak install "$scope" -y --bundle "$bundle"
+"${fp[@]}" install -y --bundle "$bundle"
 flatpak info "$scope" "$app" | grep -E "Version|Runtime|Commit|Installed"
