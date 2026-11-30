@@ -48,8 +48,11 @@ docker run --rm -u "$(id -u):$(id -g)" -e rev="$rev" -v "$repo:/repo" -v "$work/
             ostree.ref-binding ostree.collection-binding; do
             keep+=(--keep-metadata=$k)
         done
-        ostree commit --repo=/repo -b $ref --tree=ref=$parent --tree=dir=$overlay \
-            --owner-uid=0 --owner-gid=0 "${keep[@]}" -s "ES-DE $rev" >/dev/null
+        # A root-owned tar sets ownership on the overlay only; --owner-uid would rewrite
+        # every file in the tree (minutes).
+        tar -C $overlay --owner=0 --group=0 --numeric-owner -cf $overlay.tar .
+        ostree commit --repo=/repo -b $ref --tree=ref=$parent --tree=tar=$overlay.tar \
+            "${keep[@]}" -s "ES-DE $rev" >/dev/null
         flatpak build-update-repo --no-update-appstream /repo >/dev/null
         echo "  changed files:"
         ostree diff --repo=/repo $parent $ref | sed "s/^/    /"'
