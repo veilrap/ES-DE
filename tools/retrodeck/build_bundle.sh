@@ -38,6 +38,8 @@ rd=$work/RetroDECK
 [[ -d $rd ]] || git clone -q https://github.com/RetroDECK/RetroDECK "$rd"
 git -C "$rd" checkout -q main
 git -C "$rd" pull -q --ff-only
+# Start clean: the downloader checks each archive against a .sha already in the folder.
+[[ -d $rd/components ]] && rm -r "${rd:?}/components"
 (cd "$rd" && bash automation_tools/fetch_components.sh --cicd components >/dev/null)
 echo "Components release: $(cat "$rd/components/components-version")"
 
