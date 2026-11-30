@@ -24,10 +24,14 @@
 #include "utils/StringUtil.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <cstring>
 #include <fstream>
 #include <regex>
 #include <string>
 #include <sys/stat.h>
+#include <thread>
 
 #if defined(_WIN64)
 #include <Windows.h>
@@ -114,6 +118,76 @@ namespace Utils
         {
             const std::string& genericPath {getGenericPath(path)};
             DirEntryList entries;
+
+#if !defined(_WIN64) && defined(DT_UNKNOWN)
+            DIR* dir {opendir(genericPath.c_str())};
+            if (dir == nullptr) {
+                if (errno != ENOENT && errno != ENOTDIR) {
+                    LOG(LogError) << "FileSystemUtil::getDirEntries(): Couldn't read directory \""
+                                  << path << "\": " << std::strerror(errno);
+                }
+                return entries;
+            }
+
+            // Entries the listing gave no type for (NFS without READDIRPLUS, for instance) and
+            // symlinks, whose target type is unknown, need stat() calls.
+            std::vector<size_t> unresolved;
+            const std::string prefix {genericPath.back() == '/' ? genericPath : genericPath + "/"};
+            for (;;) {
+                errno = 0;
+                const dirent* entry {readdir(dir)};
+                if (entry == nullptr)
+                    break;
+                const std::string name {entry->d_name};
+                if (name == "." || name == "..")
+                    continue;
+                entries.push_back(
+                    {prefix + name, entry->d_type == DT_DIR, entry->d_type == DT_LNK});
+                if (entry->d_type == DT_UNKNOWN || entry->d_type == DT_LNK)
+                    unresolved.emplace_back(entries.size() - 1);
+            }
+            const int readError {errno};
+            closedir(dir);
+            if (readError != 0) {
+                LOG(LogError) << "FileSystemUtil::getDirEntries(): Couldn't read directory \""
+                              << path << "\": " << std::strerror(readError);
+            }
+
+            const auto resolve = [](DirEntry& entry) {
+                struct stat info;
+                if (!entry.isSymlink) {
+                    if (lstat(entry.path.c_str(), &info) != 0)
+                        return;
+                    entry.isSymlink = S_ISLNK(info.st_mode);
+                    entry.isDirectory = S_ISDIR(info.st_mode);
+                    if (!entry.isSymlink)
+                        return;
+                }
+                // A broken symlink is not a directory.
+                if (stat(entry.path.c_str(), &info) == 0)
+                    entry.isDirectory = S_ISDIR(info.st_mode);
+            };
+
+            // On network filesystems each call is a round trip, so issue them concurrently.
+            const size_t threadCount {std::min<size_t>(16, (unresolved.size() + 63) / 64)};
+            std::atomic<size_t> next {0};
+            const auto work = [&]() {
+                for (size_t i {next++}; i < unresolved.size(); i = next++)
+                    resolve(entries[unresolved[i]]);
+            };
+            std::vector<std::thread> threads;
+            for (size_t i {1}; i < threadCount; ++i)
+                threads.emplace_back(work);
+            work();
+            for (auto& thread : threads)
+                thread.join();
+
+#if defined(__ANDROID__)
+            // Symlinks are not supported on Android, see isSymlink().
+            for (auto& entry : entries)
+                entry.isSymlink = false;
+#endif
+#else
             std::error_code error;
 
 #if defined(_WIN64)
@@ -153,6 +227,7 @@ namespace Utils
                 LOG(LogError) << "FileSystemUtil::getDirEntries(): Couldn't read directory \""
                               << path << "\": " << error.message();
             }
+#endif
 
             std::sort(entries.begin(), entries.end(),
                       [](const DirEntry& a, const DirEntry& b) { return a.path < b.path; });
