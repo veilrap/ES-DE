@@ -17,7 +17,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y build-essential git cmake gettext libharfbuzz-dev \
     libicu-dev libsdl2-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev \
     libfreeimage-dev libfreetype6-dev libgit2-dev libcurl4-openssl-dev libpugixml-dev \
-    libasound2-dev libgl1-mesa-dev libpoppler-cpp-dev libpipewire-0.3-dev libbluetooth-dev
+    libasound2-dev libgl1-mesa-dev libpoppler-cpp-dev libpipewire-0.3-dev libbluetooth-dev patchelf
 EOF
 docker build -q -t rd-flatpak-builder - <<'EOF'
 FROM ubuntu:24.04
@@ -30,7 +30,8 @@ EOF
 echo "== Building ES-DE $rev"
 git -C "$src" archive HEAD | tar -x -C "$work/es-de"
 docker run --rm -u "$(id -u):$(id -g)" -v "$work/es-de:/es-de" -w /es-de esde-builder \
-    bash -c 'cmake -DCMAKE_BUILD_TYPE=Release -DRETRODECK=on . >/dev/null && make -j"$(nproc)" >/dev/null'
+    bash -c 'cmake -DCMAKE_BUILD_TYPE=Release -DRETRODECK=on . >/dev/null && make -j"$(nproc)" >/dev/null &&
+        patchelf --set-rpath "\$ORIGIN/../lib" es-de'
 
 echo "== Fetching RetroDECK main and components"
 rd=$work/RetroDECK
@@ -43,6 +44,13 @@ echo "Components release: $(cat "$rd/components/components-version")"
 echo "== Swapping bin/es-de into the es-de component"
 component=$(mktemp -d -p "$work")
 tar -xzf "$rd/components/es-de.tar.gz" -C "$component"
+# The component's libs live in ../lib; the shipped binary finds them through its RUNPATH.
+runpath() { readelf -d "$1" | sed -n 's/.*RUNPATH.*\[\(.*\)\]/\1/p'; }
+if [[ $(runpath "$work/es-de/es-de") != "$(runpath "$component/bin/es-de")" ]]; then
+    echo "RUNPATH mismatch: built '$(runpath "$work/es-de/es-de")'," \
+        "shipped '$(runpath "$component/bin/es-de")'" >&2
+    exit 1
+fi
 install -m755 "$work/es-de/es-de" "$component/bin/es-de"
 echo "$(cat "$component/component_version")+$rev" > "$component/component_version"
 tar -czf "$rd/components/es-de.tar.gz" -C "$component" .
